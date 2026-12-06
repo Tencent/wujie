@@ -103,6 +103,21 @@ describe("event bus test", () => {
     bus.$clear();
   });
 
+  test("once listeners run once when another listener emits the same event", () => {
+    const bus = new EventBus("test-nested-once");
+    const listener = jest.fn();
+    try {
+      bus.$once("test", () => bus.$emit("test"));
+      bus.$once("test", listener);
+
+      bus.$emit("test");
+
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      bus.$destroy();
+    }
+  });
+
   test("bus event clear", () => {
     const bus = new EventBus("test-clear");
     const mockOnFn = jest.fn();

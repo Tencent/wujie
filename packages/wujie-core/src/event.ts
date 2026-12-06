@@ -46,7 +46,10 @@ export class EventBus {
 
   // 一次性监听事件
   public $once(event: string, fn: Function): void {
+    let called = false;
     const on = function (...args: Array<any>) {
+      if (called) return;
+      called = true;
       this.$off(event, on);
       fn(...args);
     }.bind(this);
