@@ -25,6 +25,17 @@ describe("getExternalScripts", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("notifies loadError once for a script HTTP error", async () => {
+    const src = "https://example.test/missing.js";
+    const fetch = jest.fn().mockResolvedValue({ status: 404 });
+    const loadError = jest.fn();
+    const result = getExternalScripts([{ src }], fetch, loadError, false);
+
+    await expect(result[0].contentPromise).resolves.toBe("");
+    expect(loadError).toHaveBeenCalledTimes(1);
+    expect(loadError).toHaveBeenCalledWith(src, expect.any(Error));
+  });
+
   it("内联脚本直接使用模板里的内容", async () => {
     const fetch = mockFetch();
     const res = getExternalScripts([{ src: "", content: "inline()" }], fetch, noop, false);
