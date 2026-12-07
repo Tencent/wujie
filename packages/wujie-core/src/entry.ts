@@ -156,11 +156,8 @@ const fetchAssets = (
           error(WUJIE_TIPS_CSS_ERROR_REQUESTED, { src, response });
           loadError?.(src, new Error(WUJIE_TIPS_CSS_ERROR_REQUESTED));
           return "";
-        } else {
-          error(WUJIE_TIPS_SCRIPT_ERROR_REQUESTED, { src, response });
-          loadError?.(src, new Error(WUJIE_TIPS_SCRIPT_ERROR_REQUESTED));
-          throw new Error(WUJIE_TIPS_SCRIPT_ERROR_REQUESTED);
         }
+        throw new Error(WUJIE_TIPS_SCRIPT_ERROR_REQUESTED);
       }
       return response.text();
     })
