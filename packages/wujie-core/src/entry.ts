@@ -255,6 +255,10 @@ export default function importHTML(params: {
   const jsIgnores = getEffectLoaders("jsIgnores", plugins);
   const cssIgnores = getEffectLoaders("cssIgnores", plugins);
   const getPublicPath = defaultGetPublicPath;
+  let cachedRequest: Promise<htmlParseResult> | undefined;
+  const clearFailedEntry = () => {
+    if (cachedRequest && embedHTMLCache[url] === cachedRequest) delete embedHTMLCache[url];
+  };
 
   const getHtmlParseResult = (url, html, htmlLoader) =>
     (html
@@ -262,6 +266,7 @@ export default function importHTML(params: {
       : fetch(url)
           .then((response) => {
             if (response.status >= 400) {
+              clearFailedEntry();
               error(WUJIE_TIPS_HTML_ERROR_REQUESTED, { url, response });
               loadError?.(url, new Error(WUJIE_TIPS_HTML_ERROR_REQUESTED));
               return "";
@@ -269,7 +274,7 @@ export default function importHTML(params: {
             return response.text();
           })
           .catch((e) => {
-            embedHTMLCache[url] = null;
+            clearFailedEntry();
             loadError?.(url, e);
             return Promise.reject(e);
           })
@@ -299,12 +304,13 @@ export default function importHTML(params: {
       };
     });
 
-  if (opts?.plugins.some((plugin) => plugin.htmlLoader)) {
+  if (plugins?.some((plugin) => plugin.htmlLoader)) {
     return getHtmlParseResult(url, html, htmlLoader);
-    // 没有html-loader可以做缓存
-  } else {
-    return embedHTMLCache[url] || (embedHTMLCache[url] = getHtmlParseResult(url, html, htmlLoader));
   }
+  if (embedHTMLCache[url]) return embedHTMLCache[url];
+  cachedRequest = getHtmlParseResult(url, html, htmlLoader);
+  embedHTMLCache[url] = cachedRequest;
+  return cachedRequest;
 }
 /**
  * 内联事件处理器辅助函数

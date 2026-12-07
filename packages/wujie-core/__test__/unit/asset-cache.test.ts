@@ -8,7 +8,7 @@
 
 export {};
 
-const { styleCache, scriptCache, embedHTMLCache } = require("../../src/entry");
+const { default: importHTML, styleCache, scriptCache, embedHTMLCache } = require("../../src/entry");
 const wujie = require("../../src/index");
 
 describe("clearAssetsCache 资源缓存清理 API", () => {
@@ -16,6 +16,43 @@ describe("clearAssetsCache 资源缓存清理 API", () => {
     Object.keys(styleCache).forEach((k) => delete styleCache[k]);
     Object.keys(scriptCache).forEach((k) => delete scriptCache[k]);
     Object.keys(embedHTMLCache).forEach((k) => delete embedHTMLCache[k]);
+  });
+
+  test("retries an entry URL after a failed HTTP response", async () => {
+    const url = "https://example.test/sub/index.html";
+    const fetch = jest
+      .fn()
+      .mockResolvedValueOnce({ status: 503 })
+      .mockResolvedValueOnce({ status: 200, text: async () => "<main>ready</main>" });
+    const loadError = jest.fn();
+    const opts = { fetch, plugins: [], loadError };
+
+    expect((await importHTML({ url, opts })).template).toBe("");
+    expect(loadError).toHaveBeenCalledTimes(1);
+    expect((await importHTML({ url, opts })).template).toContain("<main>ready</main>");
+    expect((await importHTML({ url, opts })).template).toContain("<main>ready</main>");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("a failed entry does not clear a newer request for the same URL", async () => {
+    const url = "https://example.test/sub/index.html";
+    let finishFirstRequest: (response: { status: number }) => void;
+    const firstResponse = new Promise<{ status: number }>((resolve) => {
+      finishFirstRequest = resolve;
+    });
+    const fetch = jest
+      .fn()
+      .mockReturnValueOnce(firstResponse)
+      .mockResolvedValueOnce({ status: 200, text: async () => "<main>ready</main>" });
+    const opts = { fetch, plugins: [] };
+
+    const first = importHTML({ url, opts });
+    wujie.clearAssetsCache(url);
+    const second = importHTML({ url, opts });
+    finishFirstRequest({ status: 503 });
+    await first;
+    expect(await importHTML({ url, opts })).toBe(await second);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   test("公共入口 wujie.clearAssetsCache 应被导出", () => {
