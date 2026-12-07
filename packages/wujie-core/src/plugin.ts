@@ -48,7 +48,12 @@ export function getEffectLoaders(loaderType: effectLoadersType, plugins: Array<p
 
 // 判断 url 是否符合loader的规则
 export function isMatchUrl(url: string, effectLoaders: plugin[effectLoadersType]): boolean {
-  return effectLoaders.some((loader) => (typeof loader === "string" ? url === loader : loader.test(url)));
+  return effectLoaders.some((loader) => {
+    if (typeof loader === "string") return url === loader;
+    // Global and sticky regexes carry a lastIndex across independent URLs.
+    const pattern = loader.global || loader.sticky ? new RegExp(loader) : loader;
+    return pattern.test(url);
+  });
 }
 
 /**
