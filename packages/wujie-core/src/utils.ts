@@ -283,7 +283,7 @@ export function getSyncUrl(id: string, prefix: { [key: string]: string }): strin
     const longPath = prefix[validShortPath];
     // 占位符没有对应的 prefix 时还原不出真实路径：返回空串让调用方回退到 url，
     // 否则 replace 会把 undefined 当成字符串拼进路径
-    return longPath ? syncUrl.replace(`{${validShortPath}}`, longPath) : "";
+    return longPath ? syncUrl.replace(`{${validShortPath}}`, () => longPath) : "";
   }
   return syncUrl;
 }
