@@ -92,10 +92,9 @@ export async function processCssLoader(
   const curUrl = getCurUrl(sandbox.proxyLocation);
   /** css-loader */
   const composeCssLoader = compose(sandbox.plugins.map((plugin) => plugin.cssLoader));
-  const processedCssList: StyleResultList = getExternalStyleSheets().map(({ src, ignore, contentPromise }) => ({
-    src,
-    ignore,
-    contentPromise: contentPromise.then((content) => composeCssLoader(content, src, curUrl)),
+  const processedCssList: StyleResultList = getExternalStyleSheets().map((style) => ({
+    ...style,
+    contentPromise: style.contentPromise.then((content) => composeCssLoader(content, style.src, curUrl)),
   }));
   const embedHTML = await getEmbedHTML(template, processedCssList);
   return sandbox.replace ? sandbox.replace(embedHTML) : embedHTML;
@@ -113,13 +112,12 @@ export async function getEmbedHTML(template, styleResultList: StyleResultList): 
       styleResult.contentPromise.then((content) => {
         if (styleResult.src) {
           const hrefAttr = escapeHtmlAttr(getAbsolutePath(styleResult.src, styleResult.src));
+          const mediaAttr = styleResult.media ? ` media="${escapeHtmlAttr(styleResult.media)}"` : "";
           embedHTML = embedHTML.replace(
             genLinkReplaceSymbol(styleResult.src),
             styleResult.ignore
-              ? `<link href="${styleResult.src}" rel="stylesheet" type="text/css">`
-              : `<style data-wujie-css-href="${hrefAttr}"${
-                  styleResult.media ? ` media="${escapeHtmlAttr(styleResult.media)}"` : ""
-                }>/* ${styleResult.src} */${content}</style>`
+              ? `<link href="${styleResult.src}" rel="stylesheet" type="text/css"${mediaAttr}>`
+              : `<style data-wujie-css-href="${hrefAttr}"${mediaAttr}>/* ${styleResult.src} */${content}</style>`
           );
         } else if (content) {
           embedHTML = embedHTML.replace(
