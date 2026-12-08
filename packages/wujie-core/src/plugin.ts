@@ -69,26 +69,14 @@ function cssRelativePathResolve(code: string, src: string, base: string) {
    * 以上样式会匹配出#a并进行修改，svg填充的路径就出问题了。
    *
    *  */
-  const urlReg = /url\((['"]?)((?:[^()]+|\((?:[^()]+|\([^()]*\))*\))*)(\1)\)/g;
+  const urlReg = /(url\()([\t\n\f\r ]*)(['"]?)((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?)\3([\t\n\f\r ]*)\)/gi;
 
-  return code.replace(urlReg, (_m, pre, url, post) => {
-    const base64Regx = /^data:/;
-    const isBase64 = base64Regx.test(url);
-
-    /** 如果匹配到data:前缀，则认为是base64文件，直接不进行路径替换吧 */
-    if (isBase64) {
-      return _m;
+  return code.replace(urlReg, (original, open, leading, quote, url, trailing) => {
+    if (!url || /^data:/i.test(url) || url.startsWith("#")) {
+      return original;
     }
 
-    /**
-     * # 开头是文档内引用（SVG 的 fill / filter / clip-path / mask 等），不是资源地址。
-     * 改写会把 url(#grad) 变成 url(xxx/app.css#grad)，指向另一个文件，引用直接失效。
-     */
-    if (url.startsWith("#")) {
-      return _m;
-    }
-
-    return `url(${pre}${getAbsolutePath(url, baseUrl)}${post})`;
+    return `${open}${leading}${quote}${getAbsolutePath(url, baseUrl)}${quote}${trailing})`;
   });
 }
 

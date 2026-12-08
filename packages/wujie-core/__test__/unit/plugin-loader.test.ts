@@ -29,6 +29,17 @@ describe("getCssLoader", () => {
     expect(cssLoader('background:url("a.png")', "", BASE)).toBe(`background:url("${BASE}a.png")`);
   });
 
+
+  it("resolves case-insensitive URL functions with CSS whitespace around quoted values", () => {
+    const code = 'background:URL(  "icons/a.png" )';
+    expect(cssLoader(code, "", BASE)).toBe('background:URL(  "http://localhost:8080/css/icons/a.png" )');
+  });
+
+  it("preserves document fragments and data URLs with spaces around the value", () => {
+    const code = 'fill:URL( "#grad" ); background:url( DATA:image/png;base64,AAAA )';
+    expect(cssLoader(code, "", BASE)).toBe(code);
+  });
+
   it("url(#id) 是文档内引用，不应该被改写", () => {
     expect(cssLoader(".a{fill:url(#grad)}", "", BASE)).toBe(".a{fill:url(#grad)}");
     expect(cssLoader(".b{filter:url(#blur)}", "", BASE)).toBe(".b{filter:url(#blur)}");
