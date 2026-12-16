@@ -1,5 +1,7 @@
 import processTpl, {
+  applyStyleAttrs,
   genLinkReplaceSymbol,
+  getInertDocument,
   getInlineStyleReplaceSymbol,
   ScriptObject,
   ScriptBaseObject,
@@ -25,7 +27,13 @@ import Wujie from "./sandbox";
 import { plugin, loadErrorHandler } from "./index";
 
 export type ScriptResultList = (ScriptBaseObject & { contentPromise: Promise<string> })[];
-export type StyleResultList = { src: string; contentPromise: Promise<string>; ignore?: boolean; media?: string }[];
+export type StyleResultList = {
+  src: string;
+  contentPromise: Promise<string>;
+  ignore?: boolean;
+  media?: string;
+  attrs?: Record<string, string | boolean>;
+}[];
 
 interface htmlParseResult {
   template: string;
@@ -92,13 +100,50 @@ export async function processCssLoader(
   const curUrl = getCurUrl(sandbox.proxyLocation);
   /** css-loader */
   const composeCssLoader = compose(sandbox.plugins.map((plugin) => plugin.cssLoader));
-  const processedCssList: StyleResultList = getExternalStyleSheets().map(({ src, ignore, contentPromise }) => ({
-    src,
-    ignore,
-    contentPromise: contentPromise.then((content) => composeCssLoader(content, src, curUrl)),
+  const processedCssList: StyleResultList = getExternalStyleSheets().map((style) => ({
+    ...style,
+    contentPromise: style.contentPromise.then((content) => composeCssLoader(content, style.src, curUrl)),
   }));
   const embedHTML = await getEmbedHTML(template, processedCssList);
   return sandbox.replace ? sandbox.replace(embedHTML) : embedHTML;
+}
+
+function buildLinkTagHtml(src: string, attrs?: Record<string, string | boolean>, media?: string): string {
+  const link = getInertDocument().createElement("link");
+  applyStyleAttrs(link, attrs);
+  link.setAttribute("href", src);
+  if (!link.hasAttribute("rel")) {
+    link.setAttribute("rel", "stylesheet");
+  }
+  if (media && !link.hasAttribute("media")) {
+    link.setAttribute("media", media);
+  }
+  return link.outerHTML;
+}
+
+function buildStyleTagHtml(
+  content: string,
+  options: {
+    hrefAttr?: string;
+    attrs?: Record<string, string | boolean>;
+    media?: string;
+    comment?: string;
+    stripLinkOnlyAttrs?: boolean;
+  }
+): string {
+  const style = getInertDocument().createElement("style");
+  if (options.hrefAttr) {
+    style.setAttribute("data-wujie-css-href", options.hrefAttr);
+  }
+  applyStyleAttrs(style, options.attrs, {
+    stripLinkOnlyAttrs: options.stripLinkOnlyAttrs,
+    preserveExisting: true,
+  });
+  if (options.media && !style.hasAttribute("media")) {
+    style.setAttribute("media", options.media);
+  }
+  style.textContent = options.comment ? `/* ${options.comment} */${content}` : content;
+  return style.outerHTML;
 }
 
 /**
@@ -112,20 +157,28 @@ export async function getEmbedHTML(template, styleResultList: StyleResultList): 
     styleResultList.map((styleResult, index) =>
       styleResult.contentPromise.then((content) => {
         if (styleResult.src) {
-          const hrefAttr = escapeHtmlAttr(getAbsolutePath(styleResult.src, styleResult.src));
-          embedHTML = embedHTML.replace(
-            genLinkReplaceSymbol(styleResult.src),
-            styleResult.ignore
-              ? `<link href="${styleResult.src}" rel="stylesheet" type="text/css">`
-              : `<style data-wujie-css-href="${hrefAttr}"${
-                  styleResult.media ? ` media="${escapeHtmlAttr(styleResult.media)}"` : ""
-                }>/* ${styleResult.src} */${content}</style>`
-          );
+          const hrefAttr = getAbsolutePath(styleResult.src, styleResult.src);
+          const replacement = styleResult.ignore
+            ? buildLinkTagHtml(styleResult.src, styleResult.attrs, styleResult.media)
+            : buildStyleTagHtml(content, {
+                hrefAttr,
+                attrs: styleResult.attrs,
+                media: styleResult.media,
+                comment: styleResult.src,
+                stripLinkOnlyAttrs: true,
+              });
+          if (styleResult.ignore && typeof window !== "undefined" && (window as any).__WUJIE_DEBUG__) {
+            console?.debug("[wujie debug]: 样式命中 cssIgnores，保留原生 link", { href: styleResult.src });
+          }
+          // 使用回调函数避免 CSS 内容中的 $& / $$ / $` / $' 触发 String.prototype.replace 替换标记
+          embedHTML = embedHTML.replace(genLinkReplaceSymbol(styleResult.src), () => replacement);
         } else if (content) {
-          embedHTML = embedHTML.replace(
-            getInlineStyleReplaceSymbol(index),
-            `<style>/* inline-style-${index} */${content}</style>`
-          );
+          const replacement = buildStyleTagHtml(content, {
+            attrs: styleResult.attrs,
+            media: styleResult.media,
+            comment: `inline-style-${index}`,
+          });
+          embedHTML = embedHTML.replace(getInlineStyleReplaceSymbol(index), () => replacement);
         }
       })
     )
@@ -133,10 +186,6 @@ export async function getEmbedHTML(template, styleResultList: StyleResultList): 
 }
 
 const isInlineCode = (code) => code.startsWith("<");
-
-function escapeHtmlAttr(value: string): string {
-  return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-}
 
 const fetchAssets = (
   src: string,
@@ -183,19 +232,20 @@ export function getExternalStyleSheets(
   fetch: (input: RequestInfo, init?: RequestInit) => Promise<Response> = defaultFetch,
   loadError: loadErrorHandler
 ): StyleResultList {
-  return styles.map(({ src, content, ignore, media }) => {
+  return styles.map(({ src, content, ignore, media, attrs }) => {
     // 内联
     if (content) {
-      return { src: "", contentPromise: Promise.resolve(content) };
+      return { src: "", media, attrs, contentPromise: Promise.resolve(content) };
     } else if (isInlineCode(src)) {
       // if it is inline style
-      return { src: "", contentPromise: Promise.resolve(getInlineCode(src)) };
+      return { src: "", media, attrs, contentPromise: Promise.resolve(getInlineCode(src)) };
     } else {
       // external styles
       return {
         src,
         ignore,
         media,
+        attrs,
         contentPromise: ignore ? Promise.resolve("") : fetchAssets(src, styleCache, fetch, true, loadError),
       };
     }

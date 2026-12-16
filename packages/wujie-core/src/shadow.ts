@@ -10,6 +10,7 @@ import {
 } from "./constant";
 import { getWujieById, rawAppendChild, rawElementAppendChild, rawElementRemoveChild } from "./common";
 import { getExternalStyleSheets } from "./entry";
+import { applyStyleAttrs } from "./template";
 import Wujie from "./sandbox";
 import { initBase, patchElementEffect } from "./iframe";
 import { patchRenderEffect } from "./effect";
@@ -145,7 +146,7 @@ export function initRenderIframeAndContainer(
 /**
  * 处理css-before-loader 以及 css-after-loader
  */
-async function processCssLoaderForTemplate(sandbox: Wujie, html: HTMLHtmlElement): Promise<HTMLHtmlElement> {
+export async function processCssLoaderForTemplate(sandbox: Wujie, html: HTMLHtmlElement): Promise<HTMLHtmlElement> {
   const document = sandbox.iframe.contentDocument;
   const { plugins, replace, proxyLocation } = sandbox;
   const cssLoader = getCssLoader({ plugins, replace });
@@ -153,17 +154,31 @@ async function processCssLoaderForTemplate(sandbox: Wujie, html: HTMLHtmlElement
   const cssAfterLoaders = getPresetLoaders("cssAfterLoaders", plugins);
   const curUrl = getCurUrl(proxyLocation);
 
+  const createLoaderStyle = (
+    src: string,
+    content: string,
+    media?: string,
+    attrs?: Record<string, string | boolean>
+  ) => {
+    const styleElement = document.createElement("style");
+    styleElement.setAttribute("type", "text/css");
+    applyStyleAttrs(styleElement, attrs, { stripLinkOnlyAttrs: true });
+    if (media && !styleElement.hasAttribute("media")) {
+      styleElement.setAttribute("media", media);
+    }
+    styleElement.appendChild(document.createTextNode(content ? cssLoader(content, src, curUrl) : content));
+    return styleElement;
+  };
+
   return await Promise.all([
     Promise.all(
       getExternalStyleSheets(cssBeforeLoaders, sandbox.fetch, sandbox.lifecycles.loadError).map(
-        ({ src, contentPromise }) => contentPromise.then((content) => ({ src, content }))
+        ({ src, media, attrs, contentPromise }) => contentPromise.then((content) => ({ src, media, attrs, content }))
       )
     ).then((contentList) => {
-      contentList.forEach(({ src, content }) => {
+      contentList.forEach(({ src, media, attrs, content }) => {
         if (!content) return;
-        const styleElement = document.createElement("style");
-        styleElement.setAttribute("type", "text/css");
-        styleElement.appendChild(document.createTextNode(content ? cssLoader(content, src, curUrl) : content));
+        const styleElement = createLoaderStyle(src, content, media, attrs);
         const head = html.querySelector("head");
         const body = html.querySelector("body");
         html.insertBefore(styleElement, head || body || html.firstChild);
@@ -171,14 +186,12 @@ async function processCssLoaderForTemplate(sandbox: Wujie, html: HTMLHtmlElement
     }),
     Promise.all(
       getExternalStyleSheets(cssAfterLoaders, sandbox.fetch, sandbox.lifecycles.loadError).map(
-        ({ src, contentPromise }) => contentPromise.then((content) => ({ src, content }))
+        ({ src, media, attrs, contentPromise }) => contentPromise.then((content) => ({ src, media, attrs, content }))
       )
     ).then((contentList) => {
-      contentList.forEach(({ src, content }) => {
+      contentList.forEach(({ src, media, attrs, content }) => {
         if (!content) return;
-        const styleElement = document.createElement("style");
-        styleElement.setAttribute("type", "text/css");
-        styleElement.appendChild(document.createTextNode(content ? cssLoader(content, src, curUrl) : content));
+        const styleElement = createLoaderStyle(src, content, media, attrs);
         html.appendChild(styleElement);
       });
     }),
