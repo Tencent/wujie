@@ -39,7 +39,7 @@ import {
 } from "./common";
 import type { appAddEventListenerOptions } from "./common";
 import { getJsLoader } from "./plugin";
-import { WUJIE_TIPS_SCRIPT_ERROR_REQUESTED, WUJIE_DATA_FLAG } from "./constant";
+import { WUJIE_TIPS_SCRIPT_ERROR_REQUESTED, WUJIE_DATA_FLAG, WUJIE_SANDBOX_IFRAME_STYLE } from "./constant";
 import { ScriptObjectLoader } from "./index";
 
 const extraInstanceofConstructorNames = new Set([
@@ -1005,6 +1005,10 @@ function initIframeDom(iframeWindow: Window, wujie: WuJie, mainHostPath: string,
   iframeDocument.documentElement
     ? iframeDocument.replaceChild(newDocumentElement, iframeDocument.documentElement)
     : iframeDocument.appendChild(newDocumentElement);
+  // 清零内部空 body 的默认 8px margin，确保非 display: none 隐藏时原生 html.getBoundingClientRect() 仍为全零基准
+  if (iframeDocument.body) {
+    iframeDocument.body.style.margin = "0";
+  }
   iframeWindow.__WUJIE_RAW_DOCUMENT_HEAD__ = iframeDocument.head;
   iframeWindow.__WUJIE_RAW_DOCUMENT_QUERY_SELECTOR__ = iframeWindow.Document.prototype.querySelector;
   iframeWindow.__WUJIE_RAW_DOCUMENT_QUERY_SELECTOR_ALL__ = iframeWindow.Document.prototype.querySelectorAll;
@@ -1276,7 +1280,7 @@ export function renderIframeReplaceApp(
 // 沙箱 iframe 启动时的空白文档内容
 // srcdoc 文档的 origin 由 spec 保证继承自 embedder（即主应用），
 // 这样既不发网络请求，也保证主应用能访问 contentDocument。
-const SANDBOX_EMPTY_SRCDOC = "<!DOCTYPE html><html><head></head><body></body></html>";
+const SANDBOX_EMPTY_SRCDOC = '<!DOCTYPE html><html><head></head><body style="margin:0"></body></html>';
 
 /**
  * js沙箱
@@ -1306,7 +1310,9 @@ export function iframeGenerator(
 
   const iframe = window.document.createElement("iframe");
   const attrsMerge = {
-    style: "display: none",
+    style: WUJIE_SANDBOX_IFRAME_STYLE,
+    tabindex: "-1",
+    "aria-hidden": "true",
     ...restAttrs,
     name: sandbox.id,
     [WUJIE_DATA_FLAG]: "",
