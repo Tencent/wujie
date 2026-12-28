@@ -211,14 +211,14 @@ function patchIframeVariable(iframeWindow: Window, wujie: WuJie, appHostPath: st
  * @param appHostPath 子应用的 host path
  * @param mainHostPath 主应用的 host path
  */
-function patchIframeHistory(iframeWindow: Window, appHostPath: string, mainHostPath: string): void {
+export function patchIframeHistory(iframeWindow: Window, appHostPath: string, mainHostPath: string): void {
   const history = iframeWindow.history;
   const rawHistoryPushState = history.pushState;
   const rawHistoryReplaceState = history.replaceState;
-  history.pushState = function (data: any, title: string, url?: string): void {
+  history.pushState = function (data: any, title: string, url?: string | URL): void {
     const baseUrl =
       mainHostPath + iframeWindow.location.pathname + iframeWindow.location.search + iframeWindow.location.hash;
-    const mainUrl = getAbsolutePath(url?.replace(appHostPath, ""), baseUrl);
+    const mainUrl = getAbsolutePath(url?.toString().replace(appHostPath, ""), baseUrl);
     const ignoreFlag = url === undefined;
 
     rawHistoryPushState.call(history, data, title, ignoreFlag ? undefined : mainUrl);
@@ -226,10 +226,10 @@ function patchIframeHistory(iframeWindow: Window, appHostPath: string, mainHostP
     updateBase(iframeWindow, appHostPath, mainHostPath);
     syncUrlToWindow(iframeWindow);
   };
-  history.replaceState = function (data: any, title: string, url?: string): void {
+  history.replaceState = function (data: any, title: string, url?: string | URL): void {
     const baseUrl =
       mainHostPath + iframeWindow.location.pathname + iframeWindow.location.search + iframeWindow.location.hash;
-    const mainUrl = getAbsolutePath(url?.replace(appHostPath, ""), baseUrl);
+    const mainUrl = getAbsolutePath(url?.toString().replace(appHostPath, ""), baseUrl);
     const ignoreFlag = url === undefined;
 
     rawHistoryReplaceState.call(history, data, title, ignoreFlag ? undefined : mainUrl);
