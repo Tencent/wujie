@@ -41,6 +41,31 @@ describe("test isMatchUrl", () => {
 
 describe("test default cssLoader plugin", () => {
   const cssLoader = defaultPlugin.cssLoader;
+  test("string form @import is resolved against the stylesheet url", () => {
+    expect(cssLoader('@import "theme.css";', "http://localhost/sub/main.css", "")).toBe(
+      '@import "http://localhost/sub/theme.css";',
+    );
+  });
+  test("single quoted @import with a media query keeps the query", () => {
+    expect(cssLoader("@import 'theme.css' screen and (min-width: 100px);", "http://localhost/sub/main.css", "")).toBe(
+      "@import 'http://localhost/sub/theme.css' screen and (min-width: 100px);",
+    );
+  });
+  test("url() form @import is rewritten exactly once", () => {
+    expect(cssLoader('@import url("theme.css");', "http://localhost/sub/main.css", "")).toBe(
+      '@import url("http://localhost/sub/theme.css");',
+    );
+  });
+  test("absolute @import is left alone", () => {
+    const code = '@import "https://cdn.example.com/theme.css";';
+    expect(cssLoader(code, "http://localhost/sub/main.css", "")).toBe(code);
+  });
+  test("url(#id) inside a stylesheet that also has @import is still left alone", () => {
+    const code = '.a{fill:url(#grad)}@import "theme.css";';
+    expect(cssLoader(code, "http://localhost/sub/main.css", "")).toBe(
+      '.a{fill:url(#grad)}@import "http://localhost/sub/theme.css";',
+    );
+  });
   test("test relative code with src", () => {
     const relativeCode = "background-image: url('./test.gif');";
     const src = "https://test.com/base/home";
