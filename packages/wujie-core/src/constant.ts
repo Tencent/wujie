@@ -13,6 +13,10 @@ export const WUJIE_IFRAME_CLASS = "wujie_iframe";
 export const WUJIE_ALL_EVENT = "_wujie_all_event";
 export const WUJIE_SHADE_STYLE =
   "position: fixed; z-index: 2147483647; visibility: hidden; inset: 0px; backface-visibility: hidden;";
+// 隐藏逻辑沙箱 iframe 时避免使用 display: none：Firefox 对 display: none 的 iframe 不建 PresShell，
+// 会导致原生 contentWindow.getSelection() 返回 null，进而使右键菜单在 SelectionUtils 中抛错失效（#1191）。
+export const WUJIE_SANDBOX_IFRAME_STYLE =
+  "visibility: hidden; position: fixed; top: 0; left: 0; width: 0; height: 0; border: 0; pointer-events: none;";
 export const WUJIE_LOADING_STYLE =
   "position: absolute; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; z-index:1;";
 
