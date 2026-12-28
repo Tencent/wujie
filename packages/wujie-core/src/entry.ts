@@ -92,10 +92,11 @@ export async function processCssLoader(
   const curUrl = getCurUrl(sandbox.proxyLocation);
   /** css-loader */
   const composeCssLoader = compose(sandbox.plugins.map((plugin) => plugin.cssLoader));
-  const processedCssList: StyleResultList = getExternalStyleSheets().map(({ src, ignore, contentPromise }) => ({
-    src,
-    ignore,
-    contentPromise: contentPromise.then((content) => composeCssLoader(content, src, curUrl)),
+  // 展开整条 StyleResult 而不是逐字段挑选：media 之类后面新增的字段一旦在这里被丢掉，
+  // 下游 getEmbedHTML 就再也拿不到它，样式会变成无条件的（#1159 修过一遍的同类问题）。
+  const processedCssList: StyleResultList = getExternalStyleSheets().map((style) => ({
+    ...style,
+    contentPromise: style.contentPromise.then((content) => composeCssLoader(content, style.src, curUrl)),
   }));
   const embedHTML = await getEmbedHTML(template, processedCssList);
   return sandbox.replace ? sandbox.replace(embedHTML) : embedHTML;
@@ -124,7 +125,9 @@ export async function getEmbedHTML(template, styleResultList: StyleResultList): 
         } else if (content) {
           embedHTML = embedHTML.replace(
             getInlineStyleReplaceSymbol(index),
-            `<style>/* inline-style-${index} */${content}</style>`
+            `<style${
+              styleResult.media ? ` media="${escapeHtmlAttr(styleResult.media)}"` : ""
+            }>/* inline-style-${index} */${content}</style>`
           );
         }
       })
@@ -186,10 +189,10 @@ export function getExternalStyleSheets(
   return styles.map(({ src, content, ignore, media }) => {
     // 内联
     if (content) {
-      return { src: "", contentPromise: Promise.resolve(content) };
+      return { src: "", media, contentPromise: Promise.resolve(content) };
     } else if (isInlineCode(src)) {
       // if it is inline style
-      return { src: "", contentPromise: Promise.resolve(getInlineCode(src)) };
+      return { src: "", media, contentPromise: Promise.resolve(getInlineCode(src)) };
     } else {
       // external styles
       return {
