@@ -3,8 +3,8 @@
 克隆代码后，运行以下脚本就可以在本地调试代码：
 
 ```bash
-pnpm i                  // 安装包依赖，务必使用pnpm
-npm run start           // 启动子应用
+pnpm i                  # 安装包依赖，务必使用pnpm
+npm run start           # 启动子应用
 ```
 
 ## Issue 提交
