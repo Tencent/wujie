@@ -46,6 +46,21 @@ describe("EventBus.$destroy 应从全局 appEventObjMap 中移除 entry", () => 
     expect(appEventObjMapForLeakTest.has(id)).toBe(false);
   });
 
+  test.each(["$clear", "$destroy"])("旧实例再次调用 %s 不应影响同名应用的新监听", (cleanup) => {
+    const id = "test-recreate-" + cleanup;
+    const previous = new EventBusForLeakTest(id);
+    previous.$destroy();
+
+    const current = new EventBusForLeakTest(id);
+    const fn = jest.fn();
+    current.$on("ping", fn);
+    previous[cleanup]();
+
+    current.$emit("ping");
+    expect(fn).toHaveBeenCalledTimes(1);
+    current.$destroy();
+  });
+
   test("反复 $destroy 不应抛错", () => {
     const id = "test-destroy-idempotent";
     const bus = new EventBusForLeakTest(id);

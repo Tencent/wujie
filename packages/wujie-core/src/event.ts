@@ -21,11 +21,9 @@ export class EventBus {
 
   constructor(id: string) {
     this.id = id;
+    this.eventObj = appEventObjMap.get(id) ?? {};
+    appEventObjMap.set(id, this.eventObj);
     this.$clear();
-    if (!appEventObjMap.get(this.id)) {
-      appEventObjMap.set(this.id, {});
-    }
-    this.eventObj = appEventObjMap.get(this.id);
   }
 
   // 监听事件
@@ -103,9 +101,8 @@ export class EventBus {
 
   // 清空当前所有的监听事件
   public $clear(): EventBus {
-    const eventObj = appEventObjMap.get(this.id) ?? {};
-    const events = Object.keys(eventObj);
-    events.forEach((event) => delete eventObj[event]);
+    const events = Object.keys(this.eventObj);
+    events.forEach((event) => delete this.eventObj[event]);
     return this;
   }
 
@@ -115,7 +112,10 @@ export class EventBus {
    */
   public $destroy(): void {
     this.$clear();
-    appEventObjMap.delete(this.id);
+    // 同名应用可能已重建，旧实例不能移除新实例的监听。
+    if (appEventObjMap.get(this.id) === this.eventObj) {
+      appEventObjMap.delete(this.id);
+    }
     this.eventObj = {};
   }
 }
