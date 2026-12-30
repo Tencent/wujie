@@ -8,7 +8,7 @@
 export {};
 
 import processTpl from "../../src/template";
-import { getExternalStyleSheets, getEmbedHTML } from "../../src/entry";
+import { getExternalStyleSheets, getEmbedHTML, processCssLoader } from "../../src/entry";
 
 const BASE = "https://sub.example.com/";
 
@@ -58,6 +58,22 @@ describe("link 的 media 透传", () => {
 
     expect(html).toContain("<style");
     expect(html).toContain('media="print"');
+  });
+
+
+  it.each([false, true])("preserves print media through the entry CSS loader (ignore=%s)", async (ignore) => {
+    const { template, styleResults } = run('<link rel="stylesheet" href="a.css" media="print">');
+    const sandbox = {
+      plugins: [{ cssLoader: (code: string) => code.replace("red", "blue") }],
+      proxyLocation: new URL(BASE),
+    } as unknown as Parameters<typeof processCssLoader>[0];
+    const html = await processCssLoader(sandbox, template, () =>
+      styleResults.map((style) => ({ ...style, ignore }))
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const style = doc.querySelector(ignore ? 'link[rel="stylesheet"]' : "style");
+    expect(style?.getAttribute("media")).toBe("print");
+    if (!ignore) expect(style?.textContent).toContain("body{color:blue}");
   });
 
   it("没有 media 时不额外输出属性", async () => {
