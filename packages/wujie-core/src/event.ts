@@ -91,12 +91,17 @@ export class EventBus {
     if (!event || (cbs.length === 0 && allCbs.length === 0)) {
       warn(`${event} ${WUJIE_TIPS_NO_SUBJECT}`);
     } else {
-      try {
-        for (let i = 0, l = cbs.length; i < l; i++) cbs[i](...args);
-        for (let i = 0, l = allCbs.length; i < l; i++) allCbs[i](event, ...args);
-      } catch (e) {
-        error(e);
-      }
+      const notify = (listeners: Function[], params: any[]) => {
+        for (let i = 0; i < listeners.length; i++) {
+          try {
+            listeners[i](...params);
+          } catch (e) {
+            error(e);
+          }
+        }
+      };
+      notify(cbs, args);
+      notify(allCbs, [event, ...args]);
     }
     return this;
   }

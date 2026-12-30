@@ -1,7 +1,8 @@
 const warn = jest.fn();
+const error = jest.fn();
 
 jest.mock("../../src/utils", () => {
-  return { warn };
+  return { warn, error };
 });
 
 const wujieEvent = require("../../src/event");
@@ -101,6 +102,34 @@ describe("event bus test", () => {
     bus.$emit("test");
     expect(mockFn).toHaveBeenCalledTimes(1);
     bus.$clear();
+  });
+
+  test("delivers an event to the other listeners when one throws", () => {
+    const host = new EventBus("test-throwing-listener-host");
+    const child = new EventBus("test-throwing-listener-child");
+    const event = "message";
+    const failure = new Error("listener failed");
+    const childListener = jest.fn();
+    const allEvents = jest.fn();
+    host.$on(event, () => {
+      throw failure;
+    });
+    child.$on(event, childListener);
+    host.$onAll(() => {
+      throw failure;
+    });
+    child.$onAll(allEvents);
+
+    try {
+      host.$emit(event, "payload");
+      expect(childListener).toHaveBeenCalledWith("payload");
+      expect(allEvents).toHaveBeenCalledWith(event, "payload");
+      expect(error).toHaveBeenCalledTimes(2);
+      expect(error).toHaveBeenCalledWith(failure);
+    } finally {
+      host.$destroy();
+      child.$destroy();
+    }
   });
 
   test("bus event clear", () => {
