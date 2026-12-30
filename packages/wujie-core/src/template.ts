@@ -19,6 +19,7 @@ const STYLE_HREF_REGEX = /.*\shref=('|")?([^>'"\s]+)/;
 // media 可能带空格与括号（(min-width: 600px)），优先取引号内的完整值
 const LINK_MEDIA_REGEX = /\smedia=("([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const HTML_COMMENT_REGEX = /<!--([\s\S]*?)-->/g;
+const LINK_DISABLED_REGEX = /"[^"]*"|'[^']*'|\s(disabled)(?=[\s=/>])/gi;
 const LINK_IGNORE_REGEX = /<link(\s+|\s+.+\s+)ignore(\s*|\s+.*|=.*)>/is;
 const STYLE_IGNORE_REGEX = /<style(\s+|\s+.+\s+)ignore(\s*|\s+.*|=.*)>/is;
 const SCRIPT_IGNORE_REGEX = /<script(\s+|\s+.+\s+)ignore(\s*|\s+.*|=.*)>/is;
@@ -182,6 +183,12 @@ export default function processTpl(tpl: String, baseURI: String, postProcessTemp
           }
           if (styleIgnore) {
             return genIgnoreAssetReplaceSymbol(newHref);
+          }
+
+          // A disabled stylesheet must stay a link so the browser can enable it later.
+          if (Array.from(match.matchAll(LINK_DISABLED_REGEX)).some((part) => part[1])) {
+            const hrefEnd = styleHref.index + styleHref[0].length;
+            return match.slice(0, hrefEnd - href.length) + newHref + match.slice(hrefEnd);
           }
 
           const mediaMatch = match.match(LINK_MEDIA_REGEX);

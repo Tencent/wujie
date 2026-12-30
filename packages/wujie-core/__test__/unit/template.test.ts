@@ -124,3 +124,17 @@ describe("processTpl", () => {
     expect(template).toContain("text/template");
   });
 });
+
+it("leaves disabled stylesheets as native links and only collects active styles", () => {
+  const { template, styles } = processTpl(
+    '<link rel="stylesheet" href="disabled.css" disabled="false">' +
+      '<link rel="stylesheet" href="active.css" title="a disabled example">',
+    "https://child.example/assets/",
+    undefined
+  );
+
+  const dom = new DOMParser().parseFromString(template, "text/html");
+  const link = dom.querySelector("link[disabled]");
+  expect(link?.getAttribute("href")).toBe("https://child.example/assets/disabled.css");
+  expect(styles.map((style) => style.src)).toEqual(["https://child.example/assets/active.css"]);
+});
