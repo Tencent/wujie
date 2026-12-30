@@ -22,6 +22,11 @@ describe("getSyncUrl", () => {
     expect(getSyncUrl("app", { prod: "/example/prod" })).toBe("/example/prod/hello");
   });
 
+  it("restores literal dollar sequences in configured prefixes", () => {
+    setQuery("?app=" + encodeURIComponent("{catalog}/details"));
+    expect(getSyncUrl("app", { catalog: "/prices/$&" })).toBe("/prices/$&/details");
+  });
+
   it("带 query 的短路径应该只替换占位符", () => {
     // 主应用 url 上的参数值是整段 encodeURIComponent 过的，否则 & 会被当成另一个参数
     setQuery("?app=" + encodeURIComponent("{prodId}5&age=10"));
