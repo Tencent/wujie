@@ -44,6 +44,20 @@ describe("syncUrlToWindow", () => {
     expect(window.location.search).toBe("?app=%2Fsub");
   });
 
+  it("round-trips sub-app names with a plus sign in the query key", () => {
+    const id = "reports+archive";
+    window.history.replaceState(null, "", "/page?filter=one+two");
+
+    syncUrlToWindow(fakeIframeWindow({ id }));
+    expect(window.location.search).toBe("?filter=one+two&reports%2Barchive=%2Fsub");
+
+    pushUrlToWindow(id, "/updated", true);
+    expect(new URLSearchParams(window.location.search).get(id)).toBe("/updated");
+
+    syncUrlToWindow(fakeIframeWindow({ id, sync: false }));
+    expect(window.location.search).toBe("?filter=one+two");
+  });
+
   it("配置了 prefix 时写入短路径", () => {
     window.history.replaceState(null, "", "/page");
 
