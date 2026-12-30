@@ -113,8 +113,7 @@ export async function getEmbedHTML(template, styleResultList: StyleResultList): 
       styleResult.contentPromise.then((content) => {
         if (styleResult.src) {
           const hrefAttr = escapeHtmlAttr(getAbsolutePath(styleResult.src, styleResult.src));
-          embedHTML = embedHTML.replace(
-            genLinkReplaceSymbol(styleResult.src),
+          embedHTML = embedHTML.replace(genLinkReplaceSymbol(styleResult.src), () =>
             styleResult.ignore
               ? `<link href="${styleResult.src}" rel="stylesheet" type="text/css">`
               : `<style data-wujie-css-href="${hrefAttr}"${
@@ -124,7 +123,7 @@ export async function getEmbedHTML(template, styleResultList: StyleResultList): 
         } else if (content) {
           embedHTML = embedHTML.replace(
             getInlineStyleReplaceSymbol(index),
-            `<style>/* inline-style-${index} */${content}</style>`
+            () => `<style>/* inline-style-${index} */${content}</style>`
           );
         }
       })
