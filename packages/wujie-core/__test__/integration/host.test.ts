@@ -105,4 +105,32 @@ describe("main vue startApp", () => {
     await page.goto("http://localhost:8000/");
   });
   generateTest(vueMainAppInfoMap);
+
+  it("aligns the Vue 2 Popper.js 1.x demo with its trigger inside the shadow root", async () => {
+    await page.goto("http://localhost:8000/vue2-sub/dialog");
+    await page.waitForFunction(() =>
+      document.querySelector("wujie-app")?.shadowRoot?.querySelector(".native-popper-demo__button")
+    );
+    await page.evaluate(() => {
+      const root = document.querySelector("wujie-app").shadowRoot;
+      const button = root.querySelector<HTMLButtonElement>(".native-popper-demo__button");
+      button.scrollIntoView({ block: "center" });
+      button.click();
+    });
+    await page.waitForFunction(() => {
+      const root = document.querySelector("wujie-app").shadowRoot;
+      return root.querySelector<HTMLElement>(".native-popper-demo__popper[x-placement]")?.style.transform;
+    });
+    const { centerDelta, gap } = await page.evaluate(() => {
+      const root = document.querySelector("wujie-app").shadowRoot;
+      const trigger = root.querySelector(".native-popper-demo__button").getBoundingClientRect();
+      const popper = root.querySelector(".native-popper-demo__popper[x-placement]").getBoundingClientRect();
+      return {
+        centerDelta: (popper.left + popper.right - trigger.left - trigger.right) / 2,
+        gap: trigger.top - popper.bottom,
+      };
+    });
+    expect(Math.abs(centerDelta)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gap - 8)).toBeLessThanOrEqual(1);
+  });
 });
