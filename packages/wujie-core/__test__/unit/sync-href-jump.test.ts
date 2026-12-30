@@ -51,6 +51,18 @@ describe("processAppForHrefJump", () => {
     expect(renderIframeReplaceApp).toHaveBeenCalledWith("http://x.com/a", document.body, {});
   });
 
+  it("keeps a synced app route containing http in the original app", () => {
+    const sandbox = fakeSandbox();
+    (getWujieById as jest.Mock).mockReturnValue(sandbox);
+    const route = "/http-cache?source=https://docs.example/";
+    window.history.replaceState(null, "", "/page?app=" + encodeURIComponent(route));
+
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    expect(renderIframeReplaceApp).not.toHaveBeenCalled();
+    expect(sandbox.hrefFlag).toBe(false);
+  });
+
   it("href 里带 % 时不二次解码", () => {
     window.history.replaceState(null, "", "/page?app=http%3A%2F%2Fx.com%2Fsale%2F50%25off");
 

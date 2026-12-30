@@ -138,7 +138,7 @@ export function processAppForHrefJump(): void {
         const url = queryMap[sandbox.id];
         const iframeBody = rawDocumentQuerySelector.call(sandbox.iframe.contentDocument, "body");
         // 前进href
-        if (/http/.test(url)) {
+        if (/^https?:\/\//i.test(url)) {
           if (sandbox.degrade) {
             renderElementToContainer(sandbox.document.documentElement, iframeBody);
             renderIframeReplaceApp(url, getDegradeIframe(sandbox.id).parentElement, sandbox.degradeAttrs);
