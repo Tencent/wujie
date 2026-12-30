@@ -119,6 +119,36 @@ export default {
           placement: "top",
           gpuAcceleration: true,
           modifiers: {
+            // Popper 1 会加回 html 外边距。先将触发器和浮层统一到防溢出使用的视口加滚动坐标。
+            viewportCoordinates: {
+              enabled: true,
+              order: 90, // 在内置的 shift、offset 和 preventOverflow 之前
+              fn(data) {
+                const { reference, popper } = data.offsets;
+                const trigger = referenceEl.getBoundingClientRect();
+                const root = document.documentElement;
+                const left = trigger.left + root.scrollLeft;
+                const top = trigger.top + root.scrollTop;
+                popper.left += left - reference.left;
+                popper.top += top - reference.top;
+                reference.left = left;
+                reference.top = top;
+                return data;
+              },
+            },
+            // Popper 1 跳过了相对定位的 body，写入样式前转回实际定位容器。
+            bodyCoordinates: {
+              enabled: true,
+              order: 825, // 在翻转和防溢出之后、computeStyle 之前
+              fn(data) {
+                if (popperEl.offsetParent !== document.body) return data;
+                const origin = document.body.getBoundingClientRect();
+                const root = document.documentElement;
+                data.offsets.popper.left -= origin.left + root.scrollLeft;
+                data.offsets.popper.top -= origin.top + root.scrollTop;
+                return data;
+              },
+            },
             offset: {
               offset: "0, 8",
             },
