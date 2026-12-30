@@ -39,6 +39,23 @@ describe("test isMatchUrl", () => {
   });
 });
 
+describe("stateful URL filters", () => {
+  test.each([/\.js$/g, /^https:/y])("reuses %s without leaking the match position", (rule) => {
+    const url = "https://www.foo/a.js";
+    expect(isMatchUrl(url, [rule])).toBe(true);
+    expect(isMatchUrl(url, [rule])).toBe(true);
+    expect(rule.lastIndex).toBe(0);
+  });
+
+  test("does not read or overwrite the caller's match position", () => {
+    const rule = /\.css$/g;
+    rule.lastIndex = 100;
+    expect(isMatchUrl("https://www.foo/a.css", [rule])).toBe(true);
+    expect(isMatchUrl("https://www.foo/a.js", [rule])).toBe(false);
+    expect(rule.lastIndex).toBe(100);
+  });
+});
+
 describe("test default cssLoader plugin", () => {
   const cssLoader = defaultPlugin.cssLoader;
   test("test relative code with src", () => {
