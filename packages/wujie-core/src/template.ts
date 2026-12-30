@@ -1,28 +1,92 @@
-import { getInlineCode } from "./utils";
+import { getInlineCode, warn } from "./utils";
 
-const ALL_SCRIPT_REGEX = /(<script[\s\S]*?>)[\s\S]*?<\/script>/gi;
-const SCRIPT_TAG_REGEX = /<(script)\s+((?!type=('|")text\/ng-template\3).)*?>.*?<\/\1>/is;
-const SCRIPT_SRC_REGEX = /.*\ssrc=('|")?([^>'"\s]+)/;
-const SCRIPT_TYPE_REGEX = /.*\stype=('|")?([^>'"\s]+)/;
-const SCRIPT_ENTRY_REGEX = /.*\sentry\s*.*/;
-const SCRIPT_ASYNC_REGEX = /.*\sasync\s*.*/;
-const DEFER_ASYNC_REGEX = /.*\sdefer\s*.*/;
-const SCRIPT_NO_MODULE_REGEX = /.*\snomodule\s*.*/;
-const SCRIPT_MODULE_REGEX = /.*\stype=('|")?module('|")?\s*.*/;
-const LINK_TAG_REGEX = /<(link)\s+.*?>/gis;
-const LINK_PRELOAD_OR_PREFETCH_REGEX = /\srel=('|")?(preload|prefetch|modulepreload)\1/;
-const LINK_HREF_REGEX = /.*\shref=('|")?([^>'"\s]+)/;
-const LINK_AS_FONT = /.*\sas=('|")?font\1.*/;
-const STYLE_TAG_REGEX = /<style[^>]*>[\s\S]*?<\/style>/gi;
-const STYLE_TYPE_REGEX = /\s+rel=('|")?stylesheet\1.*/;
-const STYLE_HREF_REGEX = /.*\shref=('|")?([^>'"\s]+)/;
-// media 可能带空格与括号（(min-width: 600px)），优先取引号内的完整值
-const LINK_MEDIA_REGEX = /\smedia=("([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const ALL_SCRIPT_REGEX = /(<script\b[\s\S]*?>)[\s\S]*?<\/script>/gi;
+const LINK_TAG_REGEX = /<link\b[^>]*>/gi;
+const STYLE_TAG_REGEX = /(<style\b[^>]*>)([\s\S]*?)<\/style>/gi;
 const HTML_COMMENT_REGEX = /<!--([\s\S]*?)-->/g;
-const LINK_IGNORE_REGEX = /<link(\s+|\s+.+\s+)ignore(\s*|\s+.*|=.*)>/is;
-const STYLE_IGNORE_REGEX = /<style(\s+|\s+.+\s+)ignore(\s*|\s+.*|=.*)>/is;
-const SCRIPT_IGNORE_REGEX = /<script(\s+|\s+.+\s+)ignore(\s*|\s+.*|=.*)>/is;
-const CROSS_ORIGIN_REGEX = /.*\scrossorigin=?('|")?(use-credentials|anonymous)?('|")?/i;
+
+// 仅对 <link> 加载资源有意义的属性，转为内联 <style> 时不复制
+export const LINK_ONLY_ATTRS = new Set([
+  "rel",
+  "href",
+  "type",
+  "as",
+  "crossorigin",
+  "integrity",
+  "referrerpolicy",
+  "fetchpriority",
+  "hreflang",
+  "sizes",
+]);
+
+let inertDocument: Document | null = null;
+
+/**
+ * 获取惰性缓存的空文档，用于在无副作用上下文中解析标签和构造序列化节点。
+ */
+export function getInertDocument(): Document {
+  if (!inertDocument) {
+    inertDocument = window.document.implementation.createHTMLDocument("");
+  }
+  return inertDocument;
+}
+
+function debugLog(msg: string, data?: any): void {
+  if (typeof window !== "undefined" && (window as any).__WUJIE_DEBUG__) {
+    console?.debug(`[wujie debug]: ${msg}`, data);
+  }
+}
+
+/**
+ * 提取单个标签的开始标签并交给浏览器解析，避免把大段 style/script 正文送进解析器。
+ */
+function parseTagElement(tagOuterHTML: string, closingTag?: string): Element | null {
+  try {
+    const doc = getInertDocument();
+    const tpl = doc.createElement("template");
+    const openTagMatch = /^<[-\w]+\b[^>]*>/i.exec(tagOuterHTML.trim());
+    const fragment = openTagMatch ? openTagMatch[0] + (closingTag || "") : tagOuterHTML;
+    tpl.innerHTML = fragment;
+    return tpl.content.firstElementChild;
+  } catch (e) {
+    warn("解析模板标签失败，已降级处理", { tag: tagOuterHTML.slice(0, 120), error: e });
+    return null;
+  }
+}
+
+function getElementAttrs(el: Element): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  for (let i = 0; i < el.attributes.length; i++) {
+    const attr = el.attributes[i];
+    attrs[attr.name] = attr.value;
+  }
+  return attrs;
+}
+
+/**
+ * 把属性表复制到目标元素上，支持跳过 link 专用属性，遇到非法属性名时跳过并记录告警。
+ */
+export function applyStyleAttrs(
+  element: Element,
+  attrs?: Record<string, string | boolean>,
+  options?: { stripLinkOnlyAttrs?: boolean; preserveExisting?: boolean }
+): void {
+  if (!attrs) return;
+  const { stripLinkOnlyAttrs = false, preserveExisting = false } = options || {};
+  Object.keys(attrs).forEach((name) => {
+    const lowerName = name.toLowerCase();
+    if (stripLinkOnlyAttrs && LINK_ONLY_ATTRS.has(lowerName)) return;
+    if (preserveExisting && element.hasAttribute(name)) return;
+    const rawVal = attrs[name];
+    if (rawVal === false) return;
+    const val = rawVal === true ? "" : String(rawVal);
+    try {
+      element.setAttribute(name, val);
+    } catch (e) {
+      warn("复制样式标签属性失败，已跳过该属性", { name, value: rawVal, error: e });
+    }
+  });
+}
 
 export type ScriptAttributes = {
   [key: string]: string | boolean; // 所有属性都可以是字符串或布尔值类型
@@ -61,8 +125,10 @@ export interface StyleObject {
   content?: string;
   /** 忽略，子应用自行请求 */
   ignore?: boolean;
-  /** link 上的 media，转成内联 style 时必须保留 */
+  /** 样式的 media 属性，兼容旧调用方（如插件 cssBeforeLoaders / cssAfterLoaders） */
   media?: string;
+  /** 原标签的完整属性表（由浏览器解析获得） */
+  attrs?: Record<string, string | boolean>;
 }
 
 export interface TemplateResult {
@@ -101,12 +167,20 @@ function isValidJavaScriptType(type) {
 
 /**
  * 解析标签的属性
- * @param scriptOuterHTML script 标签的 outerHTML
- * @returns 返回一个对象，包含 script 标签的所有属性
+ * 优先交给浏览器 inert <template> 解析，支持无引号属性、布尔属性与含特殊字符的值；
+ * 解析失败时回退到正则提取。
+ * @param tagOuterHTML 标签的 outerHTML 或开始标签
+ * @returns 返回一个对象，包含标签的所有属性
  */
-export function parseTagAttributes(TagOuterHTML) {
+export function parseTagAttributes(tagOuterHTML: string): Record<string, string> {
+  if (!tagOuterHTML) return {};
+  const el = parseTagElement(tagOuterHTML);
+  if (el) {
+    return getElementAttrs(el);
+  }
+
   const pattern = /<[-\w]+\s+([^>]*)>/i;
-  const matches = pattern.exec(TagOuterHTML);
+  const matches = pattern.exec(tagOuterHTML);
 
   if (!matches) {
     return {};
@@ -114,7 +188,7 @@ export function parseTagAttributes(TagOuterHTML) {
 
   const attributesString = matches[1];
   const attributesPattern = /([^\s=]+)\s*=\s*(['"])(.*?)\2/g;
-  const attributesObject = {};
+  const attributesObject: Record<string, string> = {};
 
   let attributeMatches;
   while ((attributeMatches = attributesPattern.exec(attributesString)) !== null) {
@@ -165,80 +239,99 @@ export default function processTpl(tpl: String, baseURI: String, postProcessTemp
     .replace(HTML_COMMENT_REGEX, "")
 
     .replace(LINK_TAG_REGEX, (match) => {
+      const linkEl = parseTagElement(match);
+      if (!linkEl) return match;
+
+      const relTokens = (linkEl.getAttribute("rel") || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const href = linkEl.getAttribute("href");
+      const attrs = getElementAttrs(linkEl);
+
       /*
        change the css link
        */
-      const styleType = !!match.match(STYLE_TYPE_REGEX);
-      if (styleType) {
-        const styleHref = match.match(STYLE_HREF_REGEX);
-        const styleIgnore = match.match(LINK_IGNORE_REGEX);
+      if (relTokens.includes("stylesheet") && href) {
+        const newHref = hasProtocol(href) ? href : getEntirePath(href, baseURI);
 
-        if (styleHref) {
-          const href = styleHref && styleHref[2];
-          let newHref = href;
-
-          if (href && !hasProtocol(href)) {
-            newHref = getEntirePath(href, baseURI);
-          }
-          if (styleIgnore) {
-            return genIgnoreAssetReplaceSymbol(newHref);
-          }
-
-          const mediaMatch = match.match(LINK_MEDIA_REGEX);
-          const media = mediaMatch ? mediaMatch[2] ?? mediaMatch[3] ?? mediaMatch[4] : undefined;
-          styles.push({ src: newHref, media });
-          return genLinkReplaceSymbol(newHref);
+        if (linkEl.hasAttribute("ignore")) {
+          debugLog("样式 link 命中 ignore 属性，交给子应用自行处理", { href: newHref });
+          return genIgnoreAssetReplaceSymbol(newHref);
         }
+
+        // <style> 无法忠实表达 disabled 与 alternate 备用样式表语义，保留原生 <link> 并补全 href
+        const keepNativeReason = linkEl.hasAttribute("disabled")
+          ? "disabled"
+          : relTokens.includes("alternate")
+          ? "alternate"
+          : "";
+        if (keepNativeReason) {
+          linkEl.setAttribute("href", newHref);
+          debugLog("保留原生样式 link，不转内联 style", { href: newHref, reason: keepNativeReason });
+          return linkEl.outerHTML;
+        }
+
+        const media = linkEl.getAttribute("media") ?? undefined;
+        styles.push({ src: newHref, media, attrs });
+        debugLog("采集外链样式 link，准备转内联 style", { href: newHref, media });
+        return genLinkReplaceSymbol(newHref);
       }
 
-      const preloadOrPrefetchType =
-        match.match(LINK_PRELOAD_OR_PREFETCH_REGEX) && match.match(LINK_HREF_REGEX) && !match.match(LINK_AS_FONT);
-      if (preloadOrPrefetchType) {
-        const [, , linkHref] = match.match(LINK_HREF_REGEX);
-        return genLinkReplaceSymbol(linkHref, true);
+      const isPreloadOrPrefetch = relTokens.some(
+        (token) => token === "preload" || token === "prefetch" || token === "modulepreload"
+      );
+      const asAttr = (linkEl.getAttribute("as") || "").toLowerCase();
+      if (isPreloadOrPrefetch && href && asAttr !== "font") {
+        return genLinkReplaceSymbol(href, true);
       }
 
       return match;
     })
-    .replace(STYLE_TAG_REGEX, (match) => {
-      if (STYLE_IGNORE_REGEX.test(match)) {
+    .replace(STYLE_TAG_REGEX, (_match, openTag, code) => {
+      const styleEl = parseTagElement(openTag, "</style>");
+      if (styleEl?.hasAttribute("ignore")) {
+        debugLog("内联 style 命中 ignore 属性，交给子应用自行处理");
         return genIgnoreAssetReplaceSymbol("style file");
-      } else {
-        const code = getInlineCode(match);
-        styles.push({ src: "", content: code });
-        return getInlineStyleReplaceSymbol(styles.length - 1);
       }
+
+      const attrs = styleEl ? getElementAttrs(styleEl) : {};
+      const media = styleEl?.getAttribute("media") ?? undefined;
+      styles.push({ src: "", content: code, media, attrs });
+      return getInlineStyleReplaceSymbol(styles.length - 1);
     })
     .replace(ALL_SCRIPT_REGEX, (match, scriptTag) => {
-      const scriptIgnore = scriptTag.match(SCRIPT_IGNORE_REGEX);
-      const isModuleScript = !!scriptTag.match(SCRIPT_MODULE_REGEX);
-      const isCrossOriginScript = scriptTag.match(CROSS_ORIGIN_REGEX);
-      const crossOriginType = isCrossOriginScript?.[2] || "";
+      const scriptEl = parseTagElement(scriptTag, "</script>");
+      if (!scriptEl) return match;
+
+      const scriptIgnore = scriptEl.hasAttribute("ignore");
+      const rawScriptType = (scriptEl.getAttribute("type") || "").trim().toLowerCase();
+      const isModuleScript = rawScriptType === "module";
+      const isCrossOriginScript = scriptEl.hasAttribute("crossorigin");
+      const rawCrossOrigin = (scriptEl.getAttribute("crossorigin") || "").trim().toLowerCase();
+      const crossoriginType: "anonymous" | "use-credentials" | "" =
+        rawCrossOrigin === "anonymous" || rawCrossOrigin === "use-credentials" ? rawCrossOrigin : "";
       const moduleScriptIgnore =
-        (moduleSupport && !!scriptTag.match(SCRIPT_NO_MODULE_REGEX)) || (!moduleSupport && isModuleScript);
+        (moduleSupport && scriptEl.hasAttribute("nomodule")) || (!moduleSupport && isModuleScript);
       // in order to keep the exec order of all javascripts
 
-      const matchedScriptTypeMatch = scriptTag.match(SCRIPT_TYPE_REGEX);
-      const matchedScriptType = matchedScriptTypeMatch && matchedScriptTypeMatch[2];
-      if (!isValidJavaScriptType(matchedScriptType)) {
+      if (!isValidJavaScriptType(rawScriptType)) {
         return match;
       }
 
+      const rawScriptSrc = scriptEl.getAttribute("src");
+      const attrs = getElementAttrs(scriptEl);
+
       // if it is a external script
-      if (SCRIPT_TAG_REGEX.test(match) && scriptTag.match(SCRIPT_SRC_REGEX)) {
+      if (rawScriptSrc) {
         /*
          collect scripts and replace the ref
          */
-
-        const matchedScriptEntry = scriptTag.match(SCRIPT_ENTRY_REGEX);
-        const matchedScriptSrcMatch = scriptTag.match(SCRIPT_SRC_REGEX);
-        let matchedScriptSrc = matchedScriptSrcMatch && matchedScriptSrcMatch[2];
+        const matchedScriptEntry = scriptEl.hasAttribute("entry");
+        let matchedScriptSrc = rawScriptSrc;
 
         if (entry && matchedScriptEntry) {
           throw new SyntaxError("You should not set multiply entry script!");
         } else {
           // append the domain while the script not have an protocol prefix
-          if (matchedScriptSrc && !hasProtocol(matchedScriptSrc)) {
+          if (!hasProtocol(matchedScriptSrc)) {
             matchedScriptSrc = getEntirePath(matchedScriptSrc, baseURI);
           }
 
@@ -253,35 +346,28 @@ export default function processTpl(tpl: String, baseURI: String, postProcessTemp
           return genModuleScriptReplaceSymbol(matchedScriptSrc || "js file", moduleSupport);
         }
 
-        if (matchedScriptSrc) {
-          const isAsyncScript = !!scriptTag.match(SCRIPT_ASYNC_REGEX);
-          const isDeferScript = !!scriptTag.match(DEFER_ASYNC_REGEX);
-          scripts.push(
-            isAsyncScript || isDeferScript
-              ? {
-                  async: isAsyncScript,
-                  defer: isDeferScript,
-                  src: matchedScriptSrc,
-                  module: isModuleScript,
-                  crossorigin: !!isCrossOriginScript,
-                  crossoriginType: crossOriginType,
-                  attrs: parseTagAttributes(match),
-                }
-              : {
-                  src: matchedScriptSrc,
-                  module: isModuleScript,
-                  crossorigin: !!isCrossOriginScript,
-                  crossoriginType: crossOriginType,
-                  attrs: parseTagAttributes(match),
-                }
-          );
-          return genScriptReplaceSymbol(
-            matchedScriptSrc,
-            (isAsyncScript && "async") || (isDeferScript && "defer") || ""
-          );
-        }
-
-        return match;
+        const isAsyncScript = scriptEl.hasAttribute("async");
+        const isDeferScript = scriptEl.hasAttribute("defer");
+        scripts.push(
+          isAsyncScript || isDeferScript
+            ? {
+                async: isAsyncScript,
+                defer: isDeferScript,
+                src: matchedScriptSrc,
+                module: isModuleScript,
+                crossorigin: isCrossOriginScript,
+                crossoriginType,
+                attrs,
+              }
+            : {
+                src: matchedScriptSrc,
+                module: isModuleScript,
+                crossorigin: isCrossOriginScript,
+                crossoriginType,
+                attrs,
+              }
+        );
+        return genScriptReplaceSymbol(matchedScriptSrc, (isAsyncScript && "async") || (isDeferScript && "defer") || "");
       } else {
         if (scriptIgnore) {
           return genIgnoreAssetReplaceSymbol("js file");
@@ -302,9 +388,9 @@ export default function processTpl(tpl: String, baseURI: String, postProcessTemp
             src: "",
             content: code,
             module: isModuleScript,
-            crossorigin: !!isCrossOriginScript,
-            crossoriginType: crossOriginType,
-            attrs: parseTagAttributes(match),
+            crossorigin: isCrossOriginScript,
+            crossoriginType,
+            attrs,
           });
         }
 
